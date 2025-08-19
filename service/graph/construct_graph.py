@@ -5,6 +5,8 @@ from typing import Any, Dict, List, Optional
 from langchain.prompts import PromptTemplate
 from langchain.output_parsers import PydanticOutputParser
 from langchain_aws import ChatBedrock
+# MEMORY OPTIMIZATION: Import LLM manager for singleton pattern
+from util.llm_manager import llm_manager
 from langchain.schema import HumanMessage
 from neo4j import AsyncGraphDatabase, GraphDatabase
 from tenacity import retry, wait_random_exponential, stop_after_attempt

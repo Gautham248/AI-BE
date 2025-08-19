@@ -48,4 +48,6 @@ EXPOSE 8100
 RUN node --version && npm --version
 
 # Command to run the application with uvicorn
-CMD ["uv", "run", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8100", "--workers", "4"]
+# MEMORY OPTIMIZATION: Reduced workers from 4 to 1 to significantly reduce memory usage
+# Each worker loads all dependencies and models, so 4x memory consumption
+CMD ["uv", "run", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8100", "--workers", "1"]

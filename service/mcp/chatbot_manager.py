@@ -3,7 +3,7 @@ import json
 import logging
 import os
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import AsyncGenerator, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -11,6 +11,8 @@ from fastapi.responses import StreamingResponse
 
 # LangChain imports
 from langchain_aws import ChatBedrock
+# MEMORY OPTIMIZATION: Import LLM manager for singleton pattern
+from util.llm_manager import llm_manager
 from langchain_core.prompts import ChatPromptTemplate
 from langchain.agents import AgentExecutor, create_tool_calling_agent
 from langchain_core.messages import HumanMessage, AIMessage
@@ -68,15 +70,14 @@ class MCPChatbotManager:
         # Keep track of exit stacks to manage session lifecycle
         self.exit_stacks: Dict[str, AsyncExitStack] = {}
 
-        # Initialize ChatBedrock
-        self.llm = ChatBedrock(
-            provider="anthropic",
-            # model="arn:aws:bedrock:us-east-2:528757829695:inference-profile/us.anthropic.claude-3-7-sonnet-20250219-v1:0",
-            model="arn:aws:bedrock:us-east-2:528757829695:inference-profile/us.anthropic.claude-3-5-haiku-20241022-v1:0",
-            temperature=0.1,
-            max_tokens=10000,
-            region_name="us-east-2",
-        )
+        # MEMORY OPTIMIZATION: Use LLM manager singleton instead of creating new instance
+        # This prevents duplicate model loading and reduces memory usage significantly
+        self.llm = llm_manager.get_haiku_model(temperature=0.1, max_tokens=10000)
+        
+        # MEMORY OPTIMIZATION: Session cleanup configuration
+        self.max_sessions = 100  # Maximum number of sessions to keep
+        self.session_ttl_hours = 24  # Session time-to-live in hours
+        self.max_messages_per_session = 50  # Maximum messages per session
 
         # Create conversation directories
         os.makedirs("conversations", exist_ok=True)
@@ -363,6 +364,10 @@ Each node and relationship ahould have this graph_id property: {notebook_id}.
             }
             yield f"data: {json.dumps(completion_data)}\n\n"
 
+            # MEMORY OPTIMIZATION: Enforce session message limits and cleanup
+            await self.limit_session_messages(session_id)
+            await self.enforce_session_limits()
+            
             # Log conversation (background task)
             await self._log_conversation(session_id)
 
@@ -591,6 +596,82 @@ Each node and relationship ahould have this graph_id property: {notebook_id}.
         except Exception as e:
             logger.warning(f"MCP connection {server_name} appears to be dead: {e}")
             return False
+    
+    # MEMORY OPTIMIZATION: Session cleanup methods
+    async def cleanup_old_sessions(self) -> int:
+        """Clean up old sessions and agents to free memory."""
+        now = datetime.now()
+        cutoff_time = now - timedelta(hours=self.session_ttl_hours)
+        sessions_removed = 0
+        agents_removed = 0
+        
+        # Clean up old sessions
+        sessions_to_remove = []
+        for session_id, session_data in self.sessions.items():
+            if session_data["created_at"] < cutoff_time:
+                sessions_to_remove.append(session_id)
+        
+        for session_id in sessions_to_remove:
+            del self.sessions[session_id]
+            sessions_removed += 1
+            logger.info(f"Removed expired session: {session_id}")
+        
+        # Clean up agents for removed sessions
+        agents_to_remove = []
+        for agent_key in self.agents.keys():
+            session_id = agent_key.split('_')[0]
+            if session_id not in self.sessions:
+                agents_to_remove.append(agent_key)
+        
+        for agent_key in agents_to_remove:
+            del self.agents[agent_key]
+            agents_removed += 1
+            logger.info(f"Removed orphaned agent: {agent_key}")
+        
+        logger.info(f"Cleanup completed: {sessions_removed} sessions, {agents_removed} agents removed")
+        return sessions_removed + agents_removed
+    
+    async def limit_session_messages(self, session_id: str) -> None:
+        """Limit the number of messages in a session to prevent memory bloat."""
+        if session_id in self.sessions:
+            messages = self.sessions[session_id]["messages"]
+            if len(messages) > self.max_messages_per_session:
+                # Keep only the most recent messages
+                self.sessions[session_id]["messages"] = messages[-self.max_messages_per_session:]
+                logger.info(f"Trimmed session {session_id} to {self.max_messages_per_session} messages")
+    
+    async def enforce_session_limits(self) -> int:
+        """Enforce maximum number of sessions by removing oldest if needed."""
+        if len(self.sessions) <= self.max_sessions:
+            return 0
+        
+        # Sort sessions by creation time and remove oldest
+        sorted_sessions = sorted(
+            self.sessions.items(),
+            key=lambda x: x[1]["created_at"]
+        )
+        
+        sessions_to_remove = sorted_sessions[:len(self.sessions) - self.max_sessions]
+        removed_count = 0
+        
+        for session_id, _ in sessions_to_remove:
+            del self.sessions[session_id]
+            removed_count += 1
+            logger.info(f"Removed session due to limit: {session_id}")
+        
+        return removed_count
+    
+    async def get_memory_stats(self) -> Dict[str, int]:
+        """Get current memory usage statistics."""
+        total_messages = sum(len(session["messages"]) for session in self.sessions.values())
+        
+        return {
+            "total_sessions": len(self.sessions),
+            "total_agents": len(self.agents),
+            "total_messages": total_messages,
+            "mcp_connections": len(self.mcp_sessions),
+            "llm_cache_instances": len(llm_manager.get_cache_info()["cache_keys"])
+        }
 
 
 chatbot_manager = MCPChatbotManager()
