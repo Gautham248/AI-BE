@@ -1,4 +1,6 @@
 from langchain_aws import ChatBedrock
+# MEMORY OPTIMIZATION: Import LLM manager for singleton pattern
+from util.llm_manager import llm_manager
 from langchain_community.document_loaders import (
     UnstructuredWordDocumentLoader,
     PyPDFLoader,
@@ -21,14 +23,8 @@ def convert_to_markdown(document_chunks):
     Returns:
         list: Markdown-formatted document chunks as Document objects
     """
-    # Initialize the LLM
-    llm = ChatBedrock(
-        provider="anthropic",
-        model="arn:aws:bedrock:us-east-2:528757829695:inference-profile/us.anthropic.claude-3-7-sonnet-20250219-v1:0",
-        temperature=0,
-        max_tokens=10000,
-        region_name="us-east-2",
-    )
+    # MEMORY OPTIMIZATION: Use LLM manager singleton instead of creating new instance
+    llm = llm_manager.get_sonnet_model(temperature=0, max_tokens=10000)
 
     # Create a prompt template for markdown conversion
     markdown_prompt = ChatPromptTemplate.from_template(

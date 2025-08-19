@@ -2,6 +2,8 @@ import asyncio
 import ssdeep
 from typing import Dict, List, Optional
 from langchain_aws import ChatBedrock
+# MEMORY OPTIMIZATION: Import LLM manager for singleton pattern
+from util.llm_manager import llm_manager
 from langchain_text_splitters import MarkdownHeaderTextSplitter
 from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import ChatPromptTemplate
@@ -175,13 +177,8 @@ Output Format:
 
 
 async def generate_diff_using_fuzzy_hash(s3_urls: List[str]):
-    llm = ChatBedrock(
-        provider="anthropic",
-        model="arn:aws:bedrock:us-east-2:528757829695:inference-profile/us.anthropic.claude-3-5-haiku-20241022-v1:0",
-        temperature=0,
-        max_tokens=8000,
-        region_name="us-east-2",
-    )
+    # MEMORY OPTIMIZATION: Use LLM manager singleton instead of creating new instance
+    llm = llm_manager.get_haiku_model(temperature=0, max_tokens=8000)
 
     similar_chunks = await compare_documents(s3_urls[0], s3_urls[1])
     modifications = await analyze_chunk_changes(similar_chunks, llm)

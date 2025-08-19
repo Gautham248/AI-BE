@@ -1,5 +1,7 @@
 import os
 from langchain_aws import ChatBedrock
+# MEMORY OPTIMIZATION: Import LLM manager for singleton pattern
+from util.llm_manager import llm_manager
 from langchain_core.prompts.prompt import PromptTemplate
 from langchain_neo4j import Neo4jGraph, GraphCypherQAChain
 from langchain.prompts import ChatPromptTemplate
@@ -68,13 +70,8 @@ NEO4J_URL = os.getenv("NEO4J_URL", "bolt://localhost:7687")
 def generate_document_summary(notebook_id, folder_id, version):
     graph = Neo4jGraph(url=NEO4J_URL, username="neo4j", password="compare123")
 
-    summary_llm = ChatBedrock(
-        provider="anthropic",
-        model="arn:aws:bedrock:us-east-2:528757829695:inference-profile/us.anthropic.claude-3-5-haiku-20241022-v1:0",
-        temperature=0,
-        max_tokens=10000,
-        region_name="us-east-2",
-    )
+    # MEMORY OPTIMIZATION: Use LLM manager singleton instead of creating new instance
+    summary_llm = llm_manager.get_haiku_model(temperature=0, max_tokens=10000)
 
     # TODO In order to use this chain, you must acknowledge that it can make dangerous requests by setting `allow_dangerous_requests` to `True`.You must narrowly scope the permissions of the database connection to only include necessary permissions. Failure to do so may result in data corruption or loss or reading sensitive data if such data is present in the database.Only use this chain if you understand the risks and have taken the necessary precautions. See https://python.langchain.com/docs/security for more information.
     chain = GraphCypherQAChain.from_llm(
@@ -113,13 +110,8 @@ def generate_document_summary(notebook_id, folder_id, version):
 
 
 def generate_summary_of_pdf_pages(document_path, folder_id):
-    llm = ChatBedrock(
-        provider="anthropic",
-        model="arn:aws:bedrock:us-east-2:528757829695:inference-profile/us.anthropic.claude-3-7-sonnet-20250219-v1:0",
-        temperature=0,
-        max_tokens=10000,
-        region_name="us-east-2",
-    )
+    # MEMORY OPTIMIZATION: Use LLM manager singleton instead of creating new instance
+    llm = llm_manager.get_sonnet_model(temperature=0, max_tokens=10000)
 
     # Get document chunks
     document_chunks = get_pdf_pages_chunks(document_path)

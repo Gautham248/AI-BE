@@ -2,6 +2,8 @@ import logging
 import os
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
+# MEMORY OPTIMIZATION: Import memory monitoring
+from util.memory_monitor import memory_monitor
 
 from controller.api.graph_api import router as graph_router
 from controller.api.summary_api import router as summary_router
@@ -22,6 +24,9 @@ async def lifespan(app: FastAPI):
     """Application lifespan manager"""
     try:
         logger.info("Starting FastAPI MCP Chatbot Application")
+        
+        # MEMORY OPTIMIZATION: Log initial memory usage
+        memory_monitor.log_memory_usage("Application startup")
 
         # Initialize default MCP servers with error handling
         neo4j_config = MCPServerConfig(

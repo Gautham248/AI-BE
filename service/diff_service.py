@@ -6,6 +6,8 @@ from typing import List, Optional
 from langchain.output_parsers import PydanticOutputParser
 from langchain.prompts import PromptTemplate
 from langchain_aws import ChatBedrock
+# MEMORY OPTIMIZATION: Import LLM manager for singleton pattern
+from util.llm_manager import llm_manager
 from langchain.schema import HumanMessage
 from langchain.chains.llm import LLMChain
 from neo4j import AsyncGraphDatabase
@@ -28,13 +30,8 @@ NEO4J_URL = os.getenv("NEO4J_URL", "bolt://localhost:7687")
 
 async_driver = AsyncGraphDatabase.driver(NEO4J_URL, auth=("neo4j", "compare123"))
 
-modifications_generation_llm = ChatBedrock(
-    provider="anthropic",
-    model="arn:aws:bedrock:us-east-2:528757829695:inference-profile/us.anthropic.claude-3-7-sonnet-20250219-v1:0",
-    temperature=0,
-    max_tokens=10000,
-    region_name="us-east-2",
-)
+# MEMORY OPTIMIZATION: Use LLM manager singleton instead of creating new instance
+modifications_generation_llm = llm_manager.get_sonnet_model(temperature=0, max_tokens=10000)
 
 
 # class ChangesByPriority(BaseModel):
@@ -119,7 +116,8 @@ table_chain = LLMChain(
     llm=modifications_generation_llm, prompt=table_prompt, verbose=False
 )
 
-markdown_table_semaphore = asyncio.Semaphore(10)
+# MEMORY OPTIMIZATION: Reduced semaphore from 10 to 3 to limit concurrent processing
+markdown_table_semaphore = asyncio.Semaphore(3)
 
 
 def yield_chunks(results, chunk_size=50):
@@ -133,7 +131,8 @@ def yield_chunks(results, chunk_size=50):
         yield chunk
 
 
-modifications_semaphore = asyncio.Semaphore(10)
+# MEMORY OPTIMIZATION: Reduced semaphore from 10 to 3 to limit concurrent processing
+modifications_semaphore = asyncio.Semaphore(3)
 
 
 async def process_modification_chunk(chunk, i, final_modifications_list_inside):

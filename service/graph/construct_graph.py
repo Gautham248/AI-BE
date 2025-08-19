@@ -99,19 +99,17 @@ class GraphChunk(BaseModel):
 
 graph_construction_parser = PydanticOutputParser(pydantic_object=GraphChunk)
 
-graph_construction_llm = ChatBedrock(
-    provider="anthropic",
-    model="arn:aws:bedrock:us-east-2:528757829695:inference-profile/us.anthropic.claude-3-5-haiku-20241022-v1:0",
-    temperature=0,
-    max_tokens=3000,
-    region_name="us-east-2",
-)
+# MEMORY OPTIMIZATION: Use LLM manager singleton instead of creating new instance
+# This prevents duplicate model loading and reduces memory usage
+graph_construction_llm = llm_manager.get_haiku_model(temperature=0, max_tokens=3000)
 
 NEO4J_URL = os.getenv("NEO4J_URL", "bolt://localhost:7687")
 
 driver = GraphDatabase.driver(NEO4J_URL, auth=("neo4j", "compare123"))
 
-graph_construction_semaphore = asyncio.Semaphore(5)
+# MEMORY OPTIMIZATION: Reduced semaphore from 5 to 2 to limit concurrent processing
+# This reduces memory pressure from parallel LLM calls and graph operations
+graph_construction_semaphore = asyncio.Semaphore(2)
 
 
 # def create_entities_and_relations(tx, version, entities, relationships, notebook_id):
